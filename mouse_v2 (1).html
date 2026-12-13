@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Поймай мышку — Браузерная мини-игра</title>
+    <style>
+        /* Базовый сброс стилей и настройка на весь экран */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none; /* Запрещаем выделение текста при частых кликах */
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #d8c3a5;
+        }
+
+        /* Игровой холст */
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: default;
+        }
+
+        /* Класс прицела при наведении на мышку */
+        #gameCanvas.aiming {
+            cursor: crosshair;
+        }
+
+        /* Верхняя панель интерфейса (HUD) */
+        .hud {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            background: rgba(255, 250, 240, 0.92);
+            padding: 12px 28px;
+            border-radius: 50px;
+            box-shadow: 0 8px 20px rgba(60, 40, 20, 0.25);
+            border: 3px solid #8c6239;
+            z-index: 10;
+        }
+
+        .stat-box {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 22px;
+            font-weight: 700;
+            color: #4a3520;
+        }
+
+        .stat-value {
+            color: #d9534f;
+            font-size: 26px;
+            min-width: 36px;
+            text-align: center;
+        }
+
+        .timer-value {
+            color: #2b7a78;
+        }
+
+        .btn {
+            background: linear-gradient(180deg, #ff9f43 0%, #ee5253 100%);
+            color: white;
+            border: none;
+            padding: 10px 22px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(238, 82, 83, 0.4);
+            transition: transform 0.1s, filter 0.2s;
+        }
+
+        .btn:hover {
+            filter: brightness(1.08);
+            transform: scale(1.03);
+        }
+
+        .btn:active {
+            transform: scale(0.96);
+        }
+
+        .bonus-panel {
+            position: fixed;
+            left: 50%;
+            bottom: 18px;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            z-index: 10;
+            width: min(96vw, 760px);
+        }
+        .bonus-btn {
+            border: 2px solid rgba(110, 72, 35, .35);
+            border-radius: 22px;
+            padding: 10px 15px;
+            color: #4a3520;
+            background: rgba(255,250,240,.95);
+            box-shadow: 0 4px 12px rgba(60,40,20,.2);
+            font-weight: 700;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        .bonus-btn:hover { transform: translateY(-2px); background: #fff; }
+        .bonus-btn:disabled { opacity: .48; cursor: not-allowed; transform: none; }
+        .game-hint {
+            position: fixed;
+            left: 50%;
+            bottom: 78px;
+            transform: translateX(-50%);
+            z-index: 9;
+            padding: 8px 14px;
+            border-radius: 18px;
+            background: rgba(255,250,240,.9);
+            color: #4a3520;
+            font-weight: 700;
+            text-align: center;
+            pointer-events: none;
+        }
+        @media (max-width: 700px) {
+            .hud { top: 8px; width: 96vw; justify-content: center; gap: 7px; padding: 8px; flex-wrap: wrap; border-radius: 18px; }
+            .stat-box { font-size: 15px; gap: 4px; }
+            .stat-value { font-size: 19px; min-width: 24px; }
+            .hud { max-height: 30vh; overflow: auto; gap: 8px; padding: 8px 12px; }
+            .hud .btn { padding: 7px 10px; font-size: 12px; }
+            .btn { font-size: 14px; padding: 8px 12px; }
+            .bonus-panel { bottom: 8px; gap: 6px; }
+            .bonus-btn { font-size: 12px; padding: 8px 10px; }
+            .game-hint { bottom: 64px; font-size: 12px; width: 92vw; }
+        }
+
+        /* Финальный экран результатов */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(30, 20, 10, 0.65);
+            backdrop-filter: blur(4px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+        }
+
+        .modal-card {
+            background: #fffaf0;
+            border: 4px solid #8c6239;
+            border-radius: 24px;
+            padding: 36px 48px;
+            text-align: center;
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.4);
+            max-width: 420px;
+            width: 90%;
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes popIn {
+            from { transform: scale(0.7); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .modal-card h2 {
+            font-size: 32px;
+            color: #4a3520;
+            margin-bottom: 12px;
+        }
+
+        .modal-card p {
+            font-size: 20px;
+            color: #6b4e31;
+            margin-bottom: 24px;
+        }
+
+        .final-score {
+            display: block;
+            font-size: 56px;
+            font-weight: 800;
+            color: #ee5253;
+            margin: 10px 0;
+        }
+    
+/* Compact top HUD: keep the entire playfield and base unobstructed. */
+.hud {
+  top: 6px !important;
+  bottom: auto !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  width: min(98vw, 980px) !important;
+  max-height: 23vh;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 5px !important;
+  padding: 5px 7px !important;
+  border-radius: 12px !important;
+  z-index: 20;
+}
+.hud .btn, .hud button {
+  padding: 4px 8px !important;
+  font-size: clamp(10px, 1.6vw, 13px) !important;
+  line-height: 1.15;
+}
+
+
+/* Keep controls away from the center of the playfield. */
+.bonus-panel {
+  position: fixed !important;
+  top: 50% !important;
+  right: 12px !important;
+  left: auto !important;
+  bottom: auto !important;
+  transform: translateY(-50%) !important;
+  width: auto !important;
+  max-width: 190px;
+  display: flex !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  z-index: 20 !important;
+}
+.bonus-btn {
+  width: 100%;
+  white-space: normal;
+  padding: 9px 10px !important;
+  font-size: clamp(11px, 1.4vw, 14px) !important;
+}
+.game-hint {
+  position: fixed !important;
+  top: 76px !important;
+  left: 12px !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+  width: auto !important;
+  max-width: min(52vw, 520px) !important;
+  z-index: 19 !important;
+  font-size: clamp(11px, 1.3vw, 14px);
+}
+@media (max-width: 700px) {
+  .bonus-panel {
+    top: auto !important;
+    right: 6px !important;
+    bottom: 8px !important;
+    transform: none !important;
+    max-width: 138px;
+    gap: 5px !important;
+  }
+  .bonus-btn {
+    padding: 7px 8px !important;
+    font-size: 11px !important;
+  }
+  .game-hint {
+    top: 31vh !important;
+    left: 8px !important;
+    max-width: 48vw !important;
+    padding: 6px 8px;
+    font-size: 11px !important;
+  }
+}
+</style>
+</head>
+<body>
+
+    <!-- Верхняя панель с управлением и счетом -->
+    <div class="hud">
+        <div class="stat-box">
+            <span>🐭 Поймано:</span>
+            <span id="scoreDisplay" class="stat-value">0</span>
+
+</div>
+        <div class="stat-box">
+            <span>⭐ Очки:</span>
+            <span id="pointsDisplay" class="stat-value">0</span>
+        </div>
+        <div class="stat-box">
+            <span>🏠 База:</span>
+            <span id="baseDisplay" class="stat-value">100</span>
+        </div>
+        <div class="stat-box">
+            <span>🐱 Кот ур.</span>
+            <span id="catLevelDisplay" class="stat-value">1</span>
+        </div>
+        <div class="stat-box">
+            <span>⏱️ Время:</span>
+            <span id="timerDisplay" class="stat-value timer-value">60</span>
+        </div>
+        <button id="repairBtn" class="btn">🔧 Ремонт (10⭐)</button>
+        <button id="restartBtn" class="btn">Начать заново</button>
+    </div>
+
+    <!-- Игровое поле -->
+    <canvas id="gameCanvas"></canvas>
+    <div class="game-hint" id="gameHint">Золотые мышки дают 5 очков! Лови их первыми ✨</div>
+    <div class="bonus-panel">
+        <button class="bonus-btn" id="freezeBtn">❄️ Заморозить (2)</button>
+        <button class="bonus-btn" id="catBtn">🐱 Позвать кота (1)</button>
+        <button class="bonus-btn" id="trapBtn">🪤 Мышеловка (3)</button>
+    </div>
+
+    <!-- Модальное окно окончания игры -->
+    <div id="gameOverModal" class="modal-overlay">
+        <div class="modal-card">
+            <h2 id="gameOverTitle">Игра окончена!</h2>
+            <p id="gameOverReason">Ваш результат:
+                <span id="finalScore" class="final-score">0</span>
+                пойманных мышек
+            </p>
+            <button id="modalRestartBtn" class="btn" style="font-size: 20px; padding: 14px 32px;">Сыграть ещё раз</button>
+        </div>
+    </div>
+
+    <script>
+(() => {
+  const CONFIG = {
+    GAME_DURATION: 90,
+    START_MICE: 10,
+    MAX_MICE: 22,
+    SPAWN_MIN: 900,
+    SPAWN_MAX: 1600,
+    BASE_MAX: 100,
+    BASE_DAMAGE: 12,
+    GOLD_CHANCE: 0.10,
+    BOMB_CHANCE: 0.13
+  };
+
+  class DustCloud {
+    constructor(x, y, color = "#fff1bd", count = 14) {
+      this.parts = Array.from({length: count}, (_, i) => {
+        const a = Math.PI * 2 * i / count + Math.random() * .3;
+        const s = 1 + Math.random() * 4;
+        return {x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
+          r: 3 + Math.random()*6, alpha: 1, color};
+      });
+    }
+    update() {
+      this.parts.forEach(p => {
+        p.x += p.vx; p.y += p.vy; p.vx *= .94; p.vy *= .94;
+        p.r += .18; p.alpha -= .035;
+      });
+      this.parts = this.parts.filter(p => p.alpha > 0);
+    }
+    draw(ctx) {
+      this.parts.forEach(p => {
+        ctx.save(); ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.fillStyle = p.color; ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill(); ctx.restore();
+      });
+    }
+    isFinished() { return this.parts.length === 0; }
+  }
+
+  class Mouse {
+    constructor(w, h, base, kind) {
+      this.kind = kind || (Math.random() < CONFIG.BOMB_CHANCE ? "bomb" :
+        (Math.random() < CONFIG.GOLD_CHANCE ? "gold" : "normal"));
+      this.scale = this.kind === "gold" ? 1.15 + Math.random()*.25 :
+        (this.kind === "bomb" ? 1.05 + Math.random()*.22 : .8 + Math.random()*.85);
+      this.maxHp = Math.max(1, Math.ceil(this.scale * 2.2));
+      this.hp = this.maxHp;
+      this.speed = 1.15 + Math.random()*1.25;
+      this.tail = Math.random()*Math.PI*2;
+      this.turn = 0;
+      this.x = 35 + Math.random()*Math.max(80, w-70);
+      // Все мыши появляются над первой перегородкой.
+      this.y = 105 + Math.random()*Math.max(15, h*.22-120);
+      this.base = base;
+      this.routeIndex = 0;
+      this.route = [];
+      this.color = this.kind === "gold" ? "#f5b82e" :
+        (this.kind === "bomb" ? "#41434a" : ["#7f8c8d","#95a5a6","#6c7a89","#8395a7"][Math.floor(Math.random()*4)]);
+    }
+    update(w, h, frozen) {
+      if (frozen) return;
+      const walls = this.base.mazeWalls;
+      const gates = this.base.gates;
+      const target = gates[Math.min(this.routeIndex, gates.length-1)];
+
+      // Наводимся на точку за ближайшей стеной, а не вдоль её поверхности.
+      const dx = target.x-this.x, dy = target.y-this.y;
+      const dist = Math.hypot(dx,dy) || 1;
+      const desired = Math.atan2(dy,dx);
+      let diff = Math.atan2(Math.sin(desired-this.turn), Math.cos(desired-this.turn));
+      const turnRate = dist < 75 ? .11 : .075;
+      this.turn += Math.max(-turnRate, Math.min(turnRate, diff));
+      const step = Math.min(this.speed, Math.max(1, dist));
+      let nx = this.x + Math.cos(this.turn)*step;
+      let ny = this.y + Math.sin(this.turn)*step;
+
+      // Физическая перегородка: пересечь её можно только через отмеченный проём.
+      for (const wall of walls) {
+        const half = wall.thickness/2 + 13;
+        const crossed = (this.y <= wall.y && ny > wall.y) ||
+                        (this.y >= wall.y && ny < wall.y);
+        const enteringBand = Math.abs(ny-wall.y) <= half || Math.abs(this.y-wall.y) <= half;
+        const inOpening = Math.abs(nx-wall.gapX) <= wall.gapWidth/2 - 13;
+        if ((crossed || enteringBand) && !inOpening) {
+          // Не даём мышке скользить по стене: направляем её прямо к центру прохода.
+          nx = this.x + (wall.gapX-this.x)*Math.min(.22, this.speed/Math.max(1,Math.abs(wall.gapX-this.x)));
+          ny = this.y;
+          this.turn = Math.atan2(wall.y-this.y, wall.gapX-this.x);
+          break;
+        }
+      }
+
+      this.x = Math.max(24, Math.min(w-24, nx));
+      this.y = Math.max(88, Math.min(h-25, ny));
+      if (Math.hypot(target.x-this.x,target.y-this.y)<20) {
+        if(this.routeIndex<gates.length-1)this.routeIndex++;
+      }
+      this.tail += .16*this.speed;
+    }
+    draw(ctx) {
+      ctx.save();
+      ctx.translate(this.x, this.y); ctx.rotate(this.turn); ctx.scale(this.scale, this.scale);
+      ctx.strokeStyle = "#f8a5c2"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(-17,0);
+      ctx.bezierCurveTo(-30,Math.sin(this.tail)*7,-42,Math.cos(this.tail)*8,-53,Math.sin(this.tail)*5);
+      ctx.stroke();
+      ctx.fillStyle = this.color;
+      ctx.beginPath(); ctx.ellipse(0,0,21,13,0,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(8,-10,7,0,Math.PI*2); ctx.arc(8,10,7,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = "#f8a5c2";
+      ctx.beginPath(); ctx.arc(8,-10,4,0,Math.PI*2); ctx.arc(8,10,4,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = "#20252b";
+      ctx.beginPath(); ctx.arc(14,-4,2,0,Math.PI*2); ctx.arc(14,4,2,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(21,0,2.5,0,Math.PI*2); ctx.fill();
+      if (this.kind === "gold") {
+        ctx.fillStyle = "#fff4a8"; ctx.font = "bold 15px sans-serif";
+        ctx.textAlign = "center"; ctx.fillText("★",0,-20);
+      } else if (this.kind === "bomb") {
+        ctx.fillStyle = "#ffdc62"; ctx.font = "bold 18px sans-serif";
+        ctx.textAlign = "center"; ctx.fillText("💣",0,6);
+      }
+      ctx.restore();
+      if (this.maxHp > 1) {
+        const width = 34*this.scale, pct = this.hp/this.maxHp;
+        ctx.fillStyle = "rgba(60,35,20,.55)";
+        ctx.fillRect(this.x-width/2,this.y-27*this.scale,width,5);
+        ctx.fillStyle = "#62a85b";
+        ctx.fillRect(this.x-width/2,this.y-27*this.scale,width*pct,5);
+      }
+    }
+    isHit(x,y) {
+      return Math.hypot(x-this.x,y-this.y) < (25*this.scale+12);
+    }
+  }
+
+  class Game {
+    constructor() {
+      this.canvas = document.getElementById("gameCanvas");
+      this.ctx = this.canvas.getContext("2d");
+      this.el = id => document.getElementById(id);
+      this.score = 0; this.caught = 0; this.baseHealth = CONFIG.BASE_MAX;
+      this.catXP = 0; this.catLevel = 1; this.catCharges = 1;
+      this.freezeCharges = 2; this.trapCharges = 3; this.freezeUntil = 0;
+      this.mice = []; this.effects = []; this.traps = []; this.spawnTimers = [];
+      this.placingTrap = false; this.catFlash = 0; this.catPounce = 0;
+      this.isGameOver = false; this.timeLeft = CONFIG.GAME_DURATION;
+      this.resize(); this.bind(); this.start(); this.loop();
+    }
+    resize() {
+      this.canvas.width = innerWidth; this.canvas.height = innerHeight;
+      const w=this.canvas.width, h=this.canvas.height;
+      const mazeWalls = [
+        {y:h*.30, gapX:w*.18, gapWidth:Math.max(125,Math.min(165,w*.19)), thickness:14},
+        {y:h*.51, gapX:w*.82, gapWidth:Math.max(125,Math.min(165,w*.19)), thickness:14},
+        {y:h*.72, gapX:w*.18, gapWidth:Math.max(125,Math.min(165,w*.19)), thickness:14}
+      ];
+      this.base = {x:w/2, y:h-66, mazeWalls, gates:[
+        {x:w*.18,y:h*.30+38},
+        {x:w*.82,y:h*.51+38},
+        {x:w*.18,y:h*.72+38},
+        {x:w/2,y:h-112}
+      ]};
+      // После изменения размера окна все существующие мыши используют новую геометрию.
+      if (this.mice) this.mice.forEach(m => { m.base = this.base; });
+    }
+    bind() {
+      addEventListener("resize",()=>this.resize());
+      this.canvas.addEventListener("pointermove",e=>{
+        const r=this.canvas.getBoundingClientRect(); this.pointer={x:e.clientX-r.left,y:e.clientY-r.top};
+      });
+      this.canvas.addEventListener("pointerdown",e=>{
+        if(this.isGameOver) return;
+        const r=this.canvas.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
+        if(this.placingTrap){this.placeTrap(x,y);return;}
+        this.shoot(x,y);
+      });
+      this.el("restartBtn").addEventListener("click",()=>this.start());
+      this.el("modalRestartBtn").addEventListener("click",()=>this.start());
+      this.el("freezeBtn").addEventListener("click",()=>this.freeze());
+      this.el("catBtn").addEventListener("click",()=>this.summonCat());
+      this.el("trapBtn").addEventListener("click",()=>this.armTrap());
+      this.el("repairBtn").addEventListener("click",()=>this.repairBase());
+    }
+    updateHUD() {
+      this.el("scoreDisplay").textContent=this.caught;
+      this.el("pointsDisplay").textContent=this.score;
+      this.el("baseDisplay").textContent=this.baseHealth;
+      this.el("catLevelDisplay").textContent=this.catLevel;
+      this.el("timerDisplay").textContent=this.timeLeft;
+      this.el("freezeBtn").textContent=`❄️ Заморозить (${this.freezeCharges})`;
+      this.el("catBtn").textContent=`🐱 Кот ур. ${this.catLevel} (${this.catCharges})`;
+      this.el("trapBtn").textContent=`🪤 Мышеловка (${this.trapCharges})`;
+      this.el("freezeBtn").disabled=!this.freezeCharges||this.isGameOver;
+      this.el("catBtn").disabled=!this.catCharges||this.isGameOver;
+      this.el("trapBtn").disabled=!this.trapCharges||this.isGameOver;
+      this.el("repairBtn").disabled=this.score<10||this.baseHealth>=CONFIG.BASE_MAX||this.isGameOver;
+    }
+    hint(s){this.el("gameHint").textContent=s;}
+    addPoints(n){this.score=Math.max(0,this.score+n);this.updateHUD();}
+    catProgress() {
+      this.catXP++;
+      const next=5+(this.catLevel-1)*4;
+      if(this.catXP>=next){this.catXP=0;this.catLevel++;this.catCharges++;
+        this.hint(`🐱 Кот вырос до ${this.catLevel}-го уровня! Получен новый призыв кота!`);
+      } else this.hint(`🐱 Кот растёт: ${this.catXP}/${next} удачных кликов до следующего уровня`);
+      this.updateHUD();
+    }
+    spawn() {
+      if(this.isGameOver||this.mice.length>=CONFIG.MAX_MICE)return;
+      this.mice.push(new Mouse(this.canvas.width,this.canvas.height,this.base));
+    }
+    scheduleSpawn() {
+      const id=setTimeout(()=>this.spawn(),CONFIG.SPAWN_MIN+Math.random()*(CONFIG.SPAWN_MAX-CONFIG.SPAWN_MIN));
+      this.spawnTimers.push(id);
+    }
+    catchMouse(index) {
+      const m=this.mice[index];
+      this.effects.push(new DustCloud(m.x,m.y,m.kind==="gold"?"#ffd84d":"#fff1bd"));
+      this.mice.splice(index,1);
+      const points=m.kind==="gold"?5:1;
+      this.addPoints(points); this.caught++; this.catProgress(); this.scheduleSpawn();
+    }
+    shoot(x,y) {
+      for(let i=this.mice.length-1;i>=0;i--){
+        const m=this.mice[i];
+        if(!m.isHit(x,y))continue;
+        if(m.kind==="bomb"){
+          this.mice.splice(i,1);
+          this.effects.push(new DustCloud(m.x,m.y,"#ff6b35",30));
+          this.addPoints(-10);
+          this.hint("💥 БОМБА! Минус 10 очков. Берегите базу!");
+          return;
+        }
+        m.hp--;
+        if(m.hp<=0){this.catchMouse(i);this.hint(m.kind==="gold"?"✨ Золотая мышка поймана! +5 очков":"Мышка поймана!");}
+        else this.hint(`🐭 Попадание! Осталось кликов: ${m.hp}`);
+        return;
+      }
+    }
+    freeze(){
+      if(!this.freezeCharges||this.isGameOver)return;
+      this.freezeCharges--;this.freezeUntil=Date.now()+5000;
+      this.hint("❄️ Мышки заморожены на 5 секунд!");this.updateHUD();
+    }
+    summonCat(){
+      if(!this.catCharges||this.isGameOver)return;
+      this.catCharges--;this.catPounce=70;
+      let total=0;
+      for(let i=this.mice.length-1;i>=0;i--){
+        const m=this.mice[i];
+        if(m.kind!=="bomb"){this.score+=m.kind==="gold"?5:1;this.caught++;total++;}
+        this.effects.push(new DustCloud(m.x,m.y,"#fff1bd"));
+      }
+      this.mice=[];this.updateHUD();this.hint(`🐱 Кот ${this.catLevel}-го уровня поймал ${total} мышек!`);
+      this.scheduleSpawn();this.updateHUD();
+    }
+    armTrap(){
+      if(!this.trapCharges||this.isGameOver)return;
+      this.placingTrap=true;this.hint("🪤 Нажмите на поле, чтобы установить мышеловку");
+    }
+    placeTrap(x,y){
+      this.trapCharges--;this.traps.push({x,y,life:1000,triggered:false});
+      this.placingTrap=false;this.hint("🪤 Мышеловка установлена!");this.updateHUD();
+    }
+    repairBase(){
+      const cost=10, restore=25;
+      if(this.isGameOver)return;
+      if(this.baseHealth>=CONFIG.BASE_MAX){this.hint("🏠 База уже полностью цела!");return;}
+      if(this.score<cost){this.hint(`Нужно ещё ${cost-this.score} очков для ремонта базы.`);return;}
+      this.score-=cost;
+      this.baseHealth=Math.min(CONFIG.BASE_MAX,this.baseHealth+restore);
+      this.hint(`🔧 База восстановлена на ${restore}! Потрачено ${cost} очков.`);
+      this.updateHUD();
+    }
+    start(){
+      this.spawnTimers.forEach(clearTimeout);this.spawnTimers=[];
+      clearInterval(this.countdown);
+      this.score=0;this.caught=0;this.baseHealth=CONFIG.BASE_MAX;
+      this.catXP=0;this.catLevel=1;this.catCharges=1;this.freezeCharges=2;this.trapCharges=3;
+      this.freezeUntil=0;this.mice=[];this.effects=[];this.traps=[];
+      this.placingTrap=false;this.catFlash=0;this.catPounce=0;this.isGameOver=false;
+      this.timeLeft=CONFIG.GAME_DURATION;
+      this.el("gameOverModal").classList.remove("active");
+      this.el("gameOverTitle").textContent="Раунд окончен!";
+      this.hint("Защищайте базу! Мышки идут через лабиринт. За 10⭐ можно восстановить 25 здоровья базы.");
+      for(let i=0;i<CONFIG.START_MICE;i++)this.spawn();
+      this.updateHUD();
+      this.countdown=setInterval(()=>{
+        this.timeLeft--;this.updateHUD();
+        if(this.timeLeft<=0)this.endGame("Время вышло! База выстояла.");
+      },1000);
+    }
+    endGame(reason){
+      if(this.isGameOver)return;
+      this.isGameOver=true;clearInterval(this.countdown);
+      this.el("gameOverTitle").textContent=this.baseHealth<=0?"База захвачена!":"Победа!";
+      this.el("gameOverReason").innerHTML=`${reason}<br>Очки: <b>${this.score}</b><br>Поймано мышек: <b>${this.caught}</b><br>Уровень кота: <b>${this.catLevel}</b>`;
+      this.el("finalScore").textContent=this.score;
+      this.el("gameOverModal").classList.add("active");this.updateHUD();
+    }
+    update(){
+      if(!this.isGameOver){
+        const frozen=Date.now()<this.freezeUntil;
+        this.mice.forEach(m=>m.update(this.canvas.width,this.canvas.height,frozen));
+        // Reaching the base costs health and ends the round when it is destroyed.
+        for(let i=this.mice.length-1;i>=0;i--){
+          const m=this.mice[i];
+          if(Math.hypot(m.x-this.base.x,m.y-this.base.y)<55){
+            this.baseHealth=Math.max(0,this.baseHealth-CONFIG.BASE_DAMAGE);
+            this.effects.push(new DustCloud(m.x,m.y,"#d95d39",18));
+            this.mice.splice(i,1);this.scheduleSpawn();this.updateHUD();
+            this.hint("🚨 Мышка добралась до базы! Прочность базы уменьшилась на 12!");
+            if(this.baseHealth<=0){this.endGame("Мышки добрались до базы и разрушили её.");break;}
+          }
+        }
+        this.traps.forEach(t=>{
+          if(t.triggered)return;
+          const i=this.mice.findIndex(m=>Math.hypot(m.x-t.x,m.y-t.y)<42);
+          if(i>=0){const m=this.mice[i];t.triggered=true;
+            if(m.kind==="bomb"){this.effects.push(new DustCloud(m.x,m.y,"#ff6b35",24));this.addPoints(-10);}
+            else {this.addPoints(m.kind==="gold"?5:1);this.caught++;this.catProgress();}
+            this.effects.push(new DustCloud(m.x,m.y));this.mice.splice(i,1);this.scheduleSpawn();
+          }
+        });
+        this.traps=this.traps.filter(t=>!t.triggered&&--t.life>0);
+        if(this.catPounce>0)this.catPounce--;
+      }
+      this.effects.forEach(e=>e.update());this.effects=this.effects.filter(e=>!e.isFinished());
+    }
+    drawMaze(ctx,w,h){
+      // Деревянные перегородки с широкими проходами, чередующимися слева и справа.
+      const walls=this.base.mazeWalls;
+      ctx.save();
+      ctx.lineCap="round";
+      walls.forEach(wall=>{
+        const gap=wall.gapWidth;
+        ctx.fillStyle="#8b623d";
+        ctx.fillRect(0,wall.y-7,Math.max(0,wall.gapX-gap/2),14);
+        ctx.fillRect(wall.gapX+gap/2,wall.y-7,Math.max(0,w-wall.gapX-gap/2),14);
+        ctx.fillStyle="#c4935c";
+        ctx.fillRect(0,wall.y-7,Math.max(0,wall.gapX-gap/2),4);
+        ctx.fillRect(wall.gapX+gap/2,wall.y-7,Math.max(0,w-wall.gapX-gap/2),4);
+        ctx.fillStyle="#fff0cf";ctx.font="12px sans-serif";ctx.textAlign="center";
+        ctx.fillText("ПРОХОД",wall.gapX,wall.y-13);
+      });
+      ctx.restore();
+    }
+    drawBase(ctx,w,h){
+      const x=this.base.x,y=this.base.y;
+      ctx.save();ctx.translate(x,y);
+      ctx.fillStyle="#8b5a2b";ctx.fillRect(-75,-35,150,62);
+      ctx.fillStyle="#c98b4d";ctx.beginPath();ctx.moveTo(-88,-35);ctx.lineTo(0,-95);ctx.lineTo(88,-35);ctx.closePath();ctx.fill();
+      ctx.fillStyle="#fff0d4";ctx.fillRect(-18,-5,36,32);
+      ctx.fillStyle="#5b3922";ctx.fillRect(-55,-12,25,24);ctx.fillRect(30,-12,25,24);
+      ctx.fillStyle="#4a3520";ctx.font="bold 13px sans-serif";ctx.textAlign="center";ctx.fillText("БАЗА",0,48);
+      ctx.restore();
+      ctx.fillStyle="rgba(70,40,20,.3)";ctx.fillRect(w/2-75,y-108,150,7);
+      ctx.fillStyle=this.baseHealth>50?"#4caa59":this.baseHealth>25?"#e9a23b":"#d94b43";
+      ctx.fillRect(w/2-75,y-108,150*this.baseHealth/CONFIG.BASE_MAX,7);
+    }
+    draw(){
+      const c=this.ctx,w=this.canvas.width,h=this.canvas.height;
+      c.fillStyle="#ebd5b3";c.fillRect(0,0,w,h);
+      c.strokeStyle="rgba(140,98,57,.15)";c.lineWidth=1;
+      for(let y=100;y<h;y+=55){c.beginPath();c.moveTo(0,y);c.lineTo(w,y);c.stroke();}
+      this.drawMaze(c,w,h);
+      this.drawBase(c,w,h);
+      this.mice.forEach(m=>m.draw(c));
+      this.traps.forEach(t=>{
+        c.save();c.translate(t.x,t.y);c.strokeStyle="#76502c";c.lineWidth=4;
+        c.beginPath();c.arc(0,0,18,0,Math.PI*2);c.stroke();
+        c.fillStyle="#b77b35";c.fillRect(-13,-4,26,8);c.restore();
+      });
+      // Кот растёт вместе с уровнем, но не закрывает базу и не занимает нижнюю подпись.
+      const catSize=30+this.catLevel*6;
+      c.font=`${Math.min(catSize,88)}px sans-serif`;c.textAlign="left";
+      c.fillText("🐱",14,Math.max(145,h-125));
+      if(this.catPounce>0){c.font="76px sans-serif";c.fillText("🐱",w/2,h/2);c.font="bold 20px sans-serif";c.fillText("ЛОВЛЮ!",w/2,h/2+30);}
+      this.effects.forEach(e=>e.draw(c));
+    }
+    loop(){this.update();this.draw();requestAnimationFrame(()=>this.loop());}
+  }
+  addEventListener("DOMContentLoaded",()=>new Game());
+})();
+    </script>
+</body>
+</html>
